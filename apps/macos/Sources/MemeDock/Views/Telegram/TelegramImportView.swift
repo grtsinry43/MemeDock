@@ -12,6 +12,8 @@ struct TelegramImportView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var coordinator: TelegramCoordinator
     @ObservedObject private var previews: TelegramPreviewStore
+    @StateObject private var hoverPlayback = AnimatedPlayback()
+    @State private var hoveredAnimatedId: String?
 
     @FocusState private var editing: Field?
     /// A saved token is folded into one line; this unfolds it for replacing.
@@ -192,11 +194,24 @@ struct TelegramImportView: View {
         }
         .frame(maxHeight: .infinity)
         .transition(.opacity)
+        .onChange(of: previews.animatedPaths) { _, _ in
+            guard let id = hoveredAnimatedId, let path = previews.animatedPath(for: id) else { return }
+            hoverPlayback.load(path: path, animated: true, mime: "image/webp")
+        }
+        .onDisappear {
+            hoverPlayback.stop()
+            if let id = hoveredAnimatedId {
+                previews.endHover(id)
+                hoveredAnimatedId = nil
+            }
+        }
     }
 
     private func cell(_ sticker: TelegramSticker) -> some View {
         let selected = coordinator.isSelected(sticker.id)
         let selectable = coordinator.isSelectable(sticker)
+        let isAnimated = sticker.format != .static
+        let isHoveredAnimated = isAnimated && hoveredAnimatedId == sticker.id
         return Button {
             coordinator.toggle(sticker.id)
         } label: {
@@ -204,7 +219,13 @@ struct TelegramImportView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: MemeDockGeometry.control)
                         .fill(selected ? MemeDockPalette(scheme).pressed : .clear)
-                    if let image = previews.image(for: sticker.id) {
+                    if isHoveredAnimated, let frame = hoverPlayback.frame {
+                        Image(nsImage: frame)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .padding(6)
+                    } else if let image = previews.image(for: sticker.id) {
                         Image(nsImage: image)
                             .resizable()
                             .interpolation(.high)
@@ -229,6 +250,24 @@ struct TelegramImportView: View {
                         .padding(3)
                         .opacity(selectable ? 1 : 0.3)
                 }
+                .overlay(alignment: .bottomLeading) {
+                    if isAnimated {
+                        Group {
+                            if previews.loadingAnimatedId == sticker.id {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .scaleEffect(0.7)
+                            } else {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 8, weight: .semibold))
+                                    .foregroundStyle(MemeDockPalette(scheme).secondary)
+                            }
+                        }
+                        .padding(4)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .padding(4)
+                    }
+                }
 
                 Text(sticker.emoji ?? L10n.text(.stickers))
                     .font(MemeDockTypography.body)
@@ -244,6 +283,22 @@ struct TelegramImportView: View {
         .buttonStyle(.plain)
         .disabled(!selectable || coordinator.isBusy)
         .help(coordinator.itemErrors[sticker.id]?.message ?? sticker.emoji ?? sticker.id)
+        .onHover { hovering in
+            guard isAnimated else { return }
+            if hovering {
+                hoveredAnimatedId = sticker.id
+                if let path = previews.animatedPath(for: sticker.id) {
+                    hoverPlayback.load(path: path, animated: true, mime: "image/webp")
+                } else {
+                    hoverPlayback.stop()
+                    previews.beginHover(sticker.id)
+                }
+            } else if hoveredAnimatedId == sticker.id {
+                hoveredAnimatedId = nil
+                hoverPlayback.stop()
+                previews.endHover(sticker.id)
+            }
+        }
         .task {
             if sticker.hasPreview { previews.load(sticker.id) }
         }

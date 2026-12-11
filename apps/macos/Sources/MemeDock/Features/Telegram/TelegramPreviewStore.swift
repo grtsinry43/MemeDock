@@ -14,12 +14,16 @@ final class TelegramPreviewStore: ObservableObject {
 
     @Published private(set) var images: [String: NSImage] = [:]
     @Published private(set) var failed: Set<String> = []
+    @Published private(set) var animatedPaths: [String: String] = [:]
+    @Published private(set) var loadingAnimatedId: String?
 
     private let session: LibrarySession
     private var pack: TelegramPackHandle?
     private var inFlight: Set<String> = []
     private var waiting: [String] = []
     private var running = 0
+    private var hoverWork: Task<Void, Never>?
+    private var hoverTask: TelegramPreviewTask?
 
     init(session: LibrarySession) {
         self.session = session
@@ -29,6 +33,12 @@ final class TelegramPreviewStore: ObservableObject {
     /// is a different file.
     func use(pack: TelegramPackHandle?) {
         self.pack = pack
+        hoverWork?.cancel()
+        hoverWork = nil
+        _ = hoverTask?.cancel()
+        hoverTask = nil
+        loadingAnimatedId = nil
+        animatedPaths.removeAll()
         waiting.removeAll()
         inFlight.removeAll()
         images.removeAll()
@@ -37,6 +47,55 @@ final class TelegramPreviewStore: ObservableObject {
 
     func image(for id: String) -> NSImage? {
         images[id]
+    }
+
+    func animatedPath(for id: String) -> String? {
+        animatedPaths[id]
+    }
+
+    func beginHover(_ id: String) {
+        hoverWork?.cancel()
+        _ = hoverTask?.cancel()
+        hoverTask = nil
+        loadingAnimatedId = nil
+        guard let pack, animatedPaths[id] == nil else { return }
+        hoverWork = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+                try Task.checkCancellation()
+            } catch {
+                return
+            }
+            guard let self, self.pack === pack, let library = self.session.library else { return }
+            self.loadingAnimatedId = id
+            defer {
+                if self.loadingAnimatedId == id { self.loadingAnimatedId = nil }
+                self.hoverTask = nil
+            }
+            do {
+                let task = try library.telegramAnimatedPreview(pack: pack, id: id)
+                self.hoverTask = task
+                let path = try await withTaskCancellationHandler {
+                    try await task.awaitResult()
+                } onCancel: {
+                    _ = task.cancel()
+                }
+                guard !Task.isCancelled, self.pack === pack else { return }
+                self.animatedPaths[id] = path
+            } catch {
+                // Hover preview is best-effort; static thumbnail remains visible.
+            }
+        }
+    }
+
+    func endHover(_ id: String) {
+        hoverWork?.cancel()
+        hoverWork = nil
+        _ = hoverTask?.cancel()
+        hoverTask = nil
+        if loadingAnimatedId == id {
+            loadingAnimatedId = nil
+        }
     }
 
     func load(_ id: String) {

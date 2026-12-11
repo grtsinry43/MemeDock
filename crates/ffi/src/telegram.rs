@@ -176,6 +176,16 @@ impl LibraryHandle {
             SourceItemId::new(id)?,
         )?))
     }
+    pub fn telegram_animated_preview(
+        &self,
+        pack: Arc<TelegramPackHandle>,
+        id: String,
+    ) -> Result<Arc<TelegramPreviewTask>> {
+        Ok(TelegramPreviewTask::new(
+            self.inner
+                .telegram_animated_preview(pack.inner.clone(), SourceItemId::new(id)?)?,
+        ))
+    }
     pub fn import_telegram(
         &self,
         pack: Arc<TelegramPackHandle>,

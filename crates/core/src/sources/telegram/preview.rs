@@ -1,4 +1,4 @@
-use super::TelegramPack;
+use super::{TelegramFormat, TelegramPack};
 use crate::{
     CoreError, ErrorCode, Library, Preview, Result,
     images::inspect,
@@ -75,6 +75,86 @@ impl Library {
                         })?;
                         Ok(Preview { path })
                     })();
+                    input.discard()?;
+                    result
+                })
+                .await?
+            },
+        )
+    }
+
+    /// Downloads and converts an animated Telegram sticker (`.tgs` / `.webm`)
+    /// into a cached animated WebP preview for hover playback.
+    pub fn telegram_animated_preview(
+        &self,
+        pack: Arc<TelegramPack>,
+        id: SourceItemId,
+    ) -> Result<Task<Preview>> {
+        pack.validate_library(self)?;
+        let remote = pack.remote(&id)?;
+        let format = remote.format();
+        if format == TelegramFormat::Static {
+            return Err(CoreError::new(
+                ErrorCode::InvalidInput,
+                "telegram sticker is not animated",
+            ));
+        }
+        self.submit(
+            Lane::Thumbnail,
+            Priority::Interactive,
+            move |services, control| async move {
+                let remote = pack.remote(&id)?;
+                let format = remote.format();
+                let key = ContentHash::from_bytes(
+                    Sha256::digest(format!("telegram-animated-preview:{}", id.as_str()).as_bytes())
+                        .into(),
+                );
+                let cache = services.derived.clone();
+                let check = cache.clone();
+                if tokio::task::spawn_blocking(move || check.source_animated_preview_ready(key))
+                    .await??
+                {
+                    return Ok(Preview {
+                        path: cache.source_animated_preview_path(key),
+                    });
+                }
+                let worker = services.clone();
+                let input =
+                    tokio::task::spawn_blocking(move || worker.blobs.create_staging()).await??;
+                let max_download = services.config.limits.max_file_bytes.min(8 * 1024 * 1024);
+                if let Err(error) = pack
+                    .client
+                    .download(&remote.file_id, input.path(), max_download, &control)
+                    .await
+                {
+                    tokio::task::spawn_blocking(move || input.discard()).await??;
+                    return Err(error);
+                }
+                let allowance = services.image_budget.acquire().await?;
+                let max_output = services.config.limits.max_file_bytes.min(8 * 1024 * 1024);
+                let worker = services.clone();
+                tokio::task::spawn_blocking(move || {
+                    let _allowance = allowance;
+                    let converted = worker.blobs.create_staging()?;
+                    let result = (|| -> Result<Preview> {
+                        crate::images::telegram::convert(
+                            format,
+                            input.path(),
+                            converted.path(),
+                            &control,
+                            max_output,
+                        )?;
+                        control.check()?;
+                        cache.trim_source_previews(127 * 1024 * 1024)?;
+                        let path =
+                            cache.publish(&cache.source_animated_preview_path(key), |file| {
+                                let mut src = std::fs::File::open(converted.path())?;
+                                std::io::copy(&mut src, file)?;
+                                Ok(())
+                            })?;
+                        Ok(Preview { path })
+                    })();
+                    let _ = converted.discard();
                     input.discard()?;
                     result
                 })

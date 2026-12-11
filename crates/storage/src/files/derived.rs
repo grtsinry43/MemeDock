@@ -68,6 +68,12 @@ impl DerivedStore {
     pub fn source_preview_ready(&self, hash: ContentHash) -> Result<bool> {
         stored_file(&self.source_preview_path(hash))
     }
+    pub fn source_animated_preview_path(&self, hash: ContentHash) -> PathBuf {
+        self.root.join(format!("telegram-{hash}.webp"))
+    }
+    pub fn source_animated_preview_ready(&self, hash: ContentHash) -> Result<bool> {
+        stored_file(&self.source_animated_preview_path(hash))
+    }
     /// Only source previews participate in this bounded, disposable cache.
     pub fn trim_source_previews(&self, max_bytes: u64) -> Result<()> {
         let mut entries = Vec::new();
@@ -78,7 +84,7 @@ impl DerivedStore {
             let Some(hash) = name
                 .to_str()
                 .and_then(|v| v.strip_prefix("telegram-"))
-                .and_then(|v| v.strip_suffix(".png"))
+                .and_then(|v| v.strip_suffix(".png").or_else(|| v.strip_suffix(".webp")))
             else {
                 continue;
             };

@@ -504,3 +504,61 @@ async fn empty_selection_and_cancellation_leave_no_collection() -> TestResult {
     library.close().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn animated_preview_converts_caches_and_rejects_static() -> TestResult {
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+    let lottie = r##"{"v":"5.7.4","fr":10,"ip":0,"op":4,"w":64,"h":64,"nm":"t","ddd":0,"assets":[],"layers":[{"ddd":0,"ind":1,"ty":1,"nm":"s","sr":1,"ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[32,32,0]},"a":{"a":0,"k":[32,32,0]},"s":{"a":0,"k":[100,100,100]}},"ao":0,"sw":64,"sh":64,"sc":"#ff4444","ip":0,"op":4,"st":0}]}"##;
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    gz.write_all(lottie.as_bytes())?;
+    let tgs_bytes = gz.finish()?;
+    let remote = serde_json::json!({
+        "name": "test_pack",
+        "title": "HoverTest",
+        "stickers": [
+            {"file_id": "anim", "file_unique_id": "unique_anim", "width": 64, "height": 64, "is_animated": true, "is_video": false},
+            {"file_id": "still", "file_unique_id": "unique_still", "width": 64, "height": 64, "is_animated": false, "is_video": false}
+        ]
+    });
+    let server = Server::new(remote, BTreeMap::from([("anim.webp".into(), tgs_bytes)]))?;
+    let directory = tempfile::tempdir()?;
+    let library = Library::open(crate::LibraryConfig::new(
+        directory.path().join("data"),
+        directory.path().join("cache"),
+        directory.path().join("share"),
+    ))
+    .await?;
+    let pack = pack(&library, &server).await?;
+
+    // Static stickers are rejected
+    assert!(
+        library
+            .telegram_animated_preview(pack.clone(), id("unique_still")?)
+            .is_err()
+    );
+
+    // First call converts and caches an animated WebP
+    let first = library
+        .telegram_animated_preview(pack.clone(), id("unique_anim")?)?
+        .wait()
+        .await?;
+    assert_eq!(
+        first.path.extension().and_then(|v| v.to_str()),
+        Some("webp")
+    );
+    let decoder = image::codecs::webp::WebPDecoder::new(std::io::BufReader::new(
+        std::fs::File::open(&first.path)?,
+    ))?;
+    assert!(decoder.has_animation());
+
+    // Second call hits cache and returns the same path
+    let second = library
+        .telegram_animated_preview(pack, id("unique_anim")?)?
+        .wait()
+        .await?;
+    assert_eq!(first.path, second.path);
+
+    library.close().await?;
+    Ok(())
+}
