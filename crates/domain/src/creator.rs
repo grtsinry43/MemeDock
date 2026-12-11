@@ -58,6 +58,7 @@ pub struct VideoEdit {
     max_edge: u32,
     fps: u32,
     quality: u8,
+    speed: f64,
 }
 impl VideoEdit {
     pub fn new(
@@ -68,13 +69,29 @@ impl VideoEdit {
         fps: u32,
         quality: u8,
     ) -> Result<Self, DomainError> {
-        if start_ms >= end_ms
-            || end_ms - start_ms > 30_000
+        Self::with_speed(start_ms, end_ms, crop, max_edge, fps, quality, 1.0)
+    }
+    pub fn with_speed(
+        start_ms: u64,
+        end_ms: u64,
+        crop: VideoCrop,
+        max_edge: u32,
+        fps: u32,
+        quality: u8,
+        speed: f64,
+    ) -> Result<Self, DomainError> {
+        if !speed.is_finite()
+            || !(0.5..=4.0).contains(&speed)
+            || start_ms >= end_ms
             || end_ms > 86_400_000
             || !(32..=512).contains(&max_edge)
             || !(1..=30).contains(&fps)
             || !(1..=100).contains(&quality)
         {
+            return Err(DomainError::InvalidValue("video edit"));
+        }
+        let output_ms = ((end_ms - start_ms) as f64 / speed).round() as u64;
+        if !(1..=30_000).contains(&output_ms) {
             return Err(DomainError::InvalidValue("video edit"));
         }
         Ok(Self {
@@ -84,6 +101,7 @@ impl VideoEdit {
             max_edge,
             fps,
             quality,
+            speed,
         })
     }
     pub fn start_ms(self) -> u64 {
@@ -95,6 +113,14 @@ impl VideoEdit {
     pub fn duration_ms(self) -> u64 {
         self.end_ms - self.start_ms
     }
+    pub fn output_duration_ms(self) -> u64 {
+        (((self.end_ms - self.start_ms) as f64) / self.speed)
+            .round()
+            .max(1.0) as u64
+    }
+    pub fn speed(self) -> f64 {
+        self.speed
+    }
     pub fn crop(self) -> VideoCrop {
         self.crop
     }
@@ -103,6 +129,34 @@ impl VideoEdit {
     }
     pub fn fps(self) -> u32 {
         self.fps
+    }
+    pub fn quality(self) -> u8 {
+        self.quality
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StaticImageEdit {
+    crop: VideoCrop,
+    max_edge: u32,
+    quality: u8,
+}
+impl StaticImageEdit {
+    pub fn new(crop: VideoCrop, max_edge: u32, quality: u8) -> Result<Self, DomainError> {
+        if !(32..=512).contains(&max_edge) || !(1..=100).contains(&quality) {
+            return Err(DomainError::InvalidValue("static image edit"));
+        }
+        Ok(Self {
+            crop,
+            max_edge,
+            quality,
+        })
+    }
+    pub fn crop(self) -> VideoCrop {
+        self.crop
+    }
+    pub fn max_edge(self) -> u32 {
+        self.max_edge
     }
     pub fn quality(self) -> u8 {
         self.quality

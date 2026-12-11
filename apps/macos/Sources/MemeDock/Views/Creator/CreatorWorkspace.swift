@@ -42,22 +42,22 @@ struct CreatorWorkspace: View {
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.space) {
-            guard model.source != nil, !model.showingResult, !model.busy else { return .ignored }
+            guard model.source != nil, !model.isStatic, !model.showingResult, !model.busy else { return .ignored }
             model.playback.toggle()
             return .handled
         }
         .onKeyPress(.leftArrow) {
-            guard model.source != nil, !model.showingResult, !model.busy else { return .ignored }
+            guard model.source != nil, !model.isStatic, !model.showingResult, !model.busy else { return .ignored }
             model.playback.step(by: -0.1)
             return .handled
         }
         .onKeyPress(.rightArrow) {
-            guard model.source != nil, !model.showingResult, !model.busy else { return .ignored }
+            guard model.source != nil, !model.isStatic, !model.showingResult, !model.busy else { return .ignored }
             model.playback.step(by: 0.1)
             return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "[]")) { press in
-            guard model.source != nil, !model.showingResult, !model.busy else { return .ignored }
+            guard model.source != nil, !model.isStatic, !model.showingResult, !model.busy else { return .ignored }
             if press.characters == "[" {
                 model.setStartFromPlayhead()
                 return .handled
@@ -152,7 +152,9 @@ struct CreatorWorkspace: View {
                     VStack(spacing: 14) {
                         sourcePreview(palette)
                             .frame(minHeight: 220)
-                        CreatorTimeline(model: model)
+                        if !model.isStatic {
+                            CreatorTimeline(model: model)
+                        }
                         Text(L10n.text(.creatorCropHint))
                             .font(MemeDockTypography.caption)
                             .foregroundStyle(palette.secondary)
@@ -210,7 +212,11 @@ struct CreatorWorkspace: View {
                     .fill(.black)
                 ZStack {
                     Group {
-                        if model.playback.available {
+                        if let image = model.playback.currentImage {
+                            Image(nsImage: image)
+                                .resizable()
+                                .scaledToFit()
+                        } else if model.playback.mode == .video && model.playback.available {
                             CreatorVideoPlayer(player: model.playback.player)
                         } else if let image = model.fallbackImage {
                             Image(nsImage: image)
@@ -226,7 +232,7 @@ struct CreatorWorkspace: View {
                         aspectLock: $model.aspectLock,
                         sourceSize: CGSize(width: videoWidth, height: videoHeight),
                         onTap: {
-                            if model.playback.available { model.playback.toggle() }
+                            if !model.isStatic && model.playback.available { model.playback.toggle() }
                         },
                         onReset: {
                             model.resetCrop()
@@ -237,7 +243,7 @@ struct CreatorWorkspace: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if !model.playback.available {
+                if !model.isStatic && !model.playback.available {
                     Text(L10n.text(.creatorFramePreview))
                         .font(MemeDockTypography.caption)
                         .foregroundStyle(.white)

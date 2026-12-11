@@ -296,3 +296,131 @@ async fn gif_byte_target_reduces_output_without_shortening_animation() -> TestRe
     library.close().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn animated_gif_media_supports_crop_speed_and_preview() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let library = Library::open(config(dir.path())).await?;
+    let gif_path = dir.path().join("sample.gif");
+    {
+        let file = std::fs::File::create(&gif_path)?;
+        let mut encoder = image::codecs::gif::GifEncoder::new(file);
+        encoder.set_repeat(image::codecs::gif::Repeat::Infinite)?;
+        for i in 0u8..10 {
+            let img = image::RgbaImage::from_fn(128, 64, |x, _| {
+                if x < 64 {
+                    image::Rgba([20 * i, 100, 200, 255])
+                } else {
+                    image::Rgba([200, 20 * i, 50, 255])
+                }
+            });
+            encoder.encode_frame(image::Frame::from_parts(
+                img,
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(100, 1),
+            ))?;
+        }
+    }
+    let source = library.open_creator_media(gif_path)?.wait().await?;
+    assert_eq!(
+        source.info().kind,
+        memedock_core::creator::CreatorSourceKind::AnimatedImage
+    );
+    assert_eq!((source.info().width, source.info().height), (128, 64));
+    assert_eq!(source.info().duration_ms, 1000);
+
+    let preview = library.creator_preview(source.clone(), 500)?.wait().await?;
+    let preview_img = image::open(&preview.metadata().path)?;
+    assert_eq!((preview_img.width(), preview_img.height()), (128, 64));
+
+    let edit = VideoEdit::with_speed(
+        200,
+        1000,
+        memedock_core::creator::VideoCrop::new(0.25, 0.0, 0.5, 1.0)?,
+        64,
+        10,
+        80,
+        2.0,
+    )?;
+    let created = library
+        .create_video_webp(source.clone(), edit)?
+        .wait()
+        .await?;
+    assert!(created.animated);
+    assert_eq!((created.width, created.height), (64, 64));
+    assert_eq!(created.duration_ms, 400);
+    let (frames, duration, _) = animation(&created.artifact.metadata().path)?;
+    assert!(frames >= 4);
+    assert_eq!(duration, 400);
+
+    library.discard_creator_video(source)?.wait().await?;
+    library.close().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn static_sticker_can_be_opened_from_library_cropped_and_encoded_as_static_webp() -> TestResult
+{
+    let dir = tempfile::tempdir()?;
+    let library = Library::open(config(dir.path())).await?;
+    let png_path = dir.path().join("static.png");
+    let img = image::RgbaImage::from_fn(128, 64, |x, _| {
+        if x < 64 {
+            image::Rgba([255, 0, 0, 255])
+        } else {
+            image::Rgba([0, 0, 255, 255])
+        }
+    });
+    img.save(&png_path)?;
+    let imported = library
+        .import_file(png_path, ImportOptions::default())?
+        .wait()
+        .await?;
+
+    let source = library
+        .open_creator_sticker(imported.sticker.id())?
+        .wait()
+        .await?;
+    assert_eq!(
+        source.info().kind,
+        memedock_core::creator::CreatorSourceKind::StaticImage
+    );
+    assert_eq!((source.info().width, source.info().height), (128, 64));
+    assert_eq!(source.info().duration_ms, 0);
+
+    let preview = library.creator_preview(source.clone(), 0)?.wait().await?;
+    assert!(preview.metadata().path.is_file());
+
+    let edit = memedock_core::creator::StaticImageEdit::new(
+        memedock_core::creator::VideoCrop::new(0.0, 0.0, 0.5, 1.0)?,
+        64,
+        80,
+    )?;
+    let created = library
+        .create_static_webp(source.clone(), edit)?
+        .wait()
+        .await?;
+    assert!(!created.animated);
+    assert_eq!((created.width, created.height), (64, 64));
+    let decoder = image::codecs::webp::WebPDecoder::new(BufReader::new(std::fs::File::open(
+        &created.artifact.metadata().path,
+    )?))?;
+    assert!(!decoder.has_animation());
+    assert_eq!(decoder.dimensions(), (64, 64));
+
+    library.discard_creator_video(source)?.wait().await?;
+    library.close().await?;
+    Ok(())
+}
+
+#[test]
+fn video_edit_validates_speed_and_output_duration_bounds() {
+    let crop = memedock_core::creator::VideoCrop::default();
+    assert!(VideoEdit::with_speed(0, 10_000, crop, 512, 15, 80, 0.5).is_ok());
+    assert!(VideoEdit::with_speed(0, 60_000, crop, 512, 15, 80, 4.0).is_ok());
+    assert!(VideoEdit::with_speed(0, 10_000, crop, 512, 15, 80, 0.4).is_err());
+    assert!(VideoEdit::with_speed(0, 10_000, crop, 512, 15, 80, 4.1).is_err());
+    // 20s slowed to 0.5x = 40s > 30s limit
+    assert!(VideoEdit::with_speed(0, 20_000, crop, 512, 15, 80, 0.5).is_err());
+}

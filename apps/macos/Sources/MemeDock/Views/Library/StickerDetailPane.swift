@@ -405,6 +405,12 @@ struct StickerDetailPane: View {
                         actionIcon(.share, "square.and.arrow.up")
                     }
                     .buttonStyle(.plain)
+                    if let sticker = detail.sticker, sticker.sticker.lifecycle.deletedAt == nil {
+                        Button { editInCreator(sticker) } label: {
+                            actionIcon(.creatorEditSticker, "wand.and.stars")
+                        }
+                        .buttonStyle(.plain)
+                    }
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(MemeDockPalette(scheme).secondary)
@@ -503,6 +509,11 @@ struct StickerDetailPane: View {
                 Divider()
             }
             if sticker.sticker.lifecycle.deletedAt == nil {
+                Button(L10n.text(.creatorEditSticker)) {
+                    editInCreator(sticker)
+                }
+                .disabled(sticker.originalPath == nil)
+                Divider()
                 Button(L10n.text(.deleteStickerTitle), role: .destructive) {
                     run { await detail.delete() }
                 }
@@ -516,6 +527,13 @@ struct StickerDetailPane: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .disabled(actions.busy || detail.loading)
+    }
+
+    private func editInCreator(_ sticker: StickerDetail) {
+        let label = sticker.sticker.title.isEmpty ? sticker.sticker.originalName : sticker.sticker.title
+        withAnimation(reduceMotion ? nil : MemeDockMotion.panel) {
+            model.creator.openSticker(id: sticker.sticker.id, displayName: label)
+        }
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

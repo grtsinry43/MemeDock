@@ -4,8 +4,24 @@ use crate::{
 };
 use std::sync::{Arc, Mutex};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum CreatorSourceKind {
+    Video,
+    AnimatedImage,
+    StaticImage,
+}
+impl From<memedock_core::creator::CreatorSourceKind> for CreatorSourceKind {
+    fn from(v: memedock_core::creator::CreatorSourceKind) -> Self {
+        match v {
+            memedock_core::creator::CreatorSourceKind::Video => Self::Video,
+            memedock_core::creator::CreatorSourceKind::AnimatedImage => Self::AnimatedImage,
+            memedock_core::creator::CreatorSourceKind::StaticImage => Self::StaticImage,
+        }
+    }
+}
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct VideoInfo {
+    pub kind: CreatorSourceKind,
     pub mime: String,
     pub width: u32,
     pub height: u32,
@@ -15,6 +31,7 @@ pub struct VideoInfo {
 impl From<&memedock_core::creator::VideoInfo> for VideoInfo {
     fn from(v: &memedock_core::creator::VideoInfo) -> Self {
         Self {
+            kind: v.kind.into(),
             mime: v.mime.clone(),
             width: v.width,
             height: v.height,
@@ -34,11 +51,12 @@ pub struct VideoEditOptions {
     pub max_edge: u32,
     pub fps: u32,
     pub quality: u8,
+    pub speed: f64,
 }
 impl TryFrom<VideoEditOptions> for memedock_core::creator::VideoEdit {
     type Error = BridgeError;
     fn try_from(v: VideoEditOptions) -> Result<Self> {
-        Ok(Self::new(
+        Ok(Self::with_speed(
             v.start_ms,
             v.end_ms,
             memedock_core::creator::VideoCrop::new(
@@ -49,6 +67,31 @@ impl TryFrom<VideoEditOptions> for memedock_core::creator::VideoEdit {
             )?,
             v.max_edge,
             v.fps,
+            v.quality,
+            v.speed,
+        )?)
+    }
+}
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StaticImageEditOptions {
+    pub crop_x: f64,
+    pub crop_y: f64,
+    pub crop_width: f64,
+    pub crop_height: f64,
+    pub max_edge: u32,
+    pub quality: u8,
+}
+impl TryFrom<StaticImageEditOptions> for memedock_core::creator::StaticImageEdit {
+    type Error = BridgeError;
+    fn try_from(v: StaticImageEditOptions) -> Result<Self> {
+        Ok(Self::new(
+            memedock_core::creator::VideoCrop::new(
+                v.crop_x,
+                v.crop_y,
+                v.crop_width,
+                v.crop_height,
+            )?,
+            v.max_edge,
             v.quality,
         )?)
     }
@@ -100,6 +143,7 @@ impl CreatorVideoHandle {
 #[derive(uniffi::Record)]
 pub struct CreatedAnimation {
     pub artifact: Arc<ArtifactLeaseHandle>,
+    pub animated: bool,
     pub width: u32,
     pub height: u32,
     pub duration_ms: u64,
@@ -109,6 +153,7 @@ impl From<memedock_core::creator::CreatedAnimation> for CreatedAnimation {
     fn from(v: memedock_core::creator::CreatedAnimation) -> Self {
         Self {
             artifact: ArtifactLeaseHandle::new(v.artifact),
+            animated: v.animated,
             width: v.width,
             height: v.height,
             duration_ms: v.duration_ms,
@@ -129,6 +174,10 @@ impl LibraryHandle {
             self.inner.open_creator_video(path.into())?,
         ))
     }
+    pub fn open_creator_sticker(&self, sticker_id: String) -> Result<Arc<CreatorVideoTask>> {
+        let id = sticker_id.parse()?;
+        Ok(CreatorVideoTask::new(self.inner.open_creator_sticker(id)?))
+    }
     pub fn discard_creator_video(
         &self,
         video: Arc<CreatorVideoHandle>,
@@ -145,6 +194,16 @@ impl LibraryHandle {
         Ok(CreatorAnimationTask::new(
             self.inner
                 .create_video_webp(video.get()?, edit.try_into()?)?,
+        ))
+    }
+    pub fn create_static_webp(
+        &self,
+        video: Arc<CreatorVideoHandle>,
+        edit: StaticImageEditOptions,
+    ) -> Result<Arc<CreatorAnimationTask>> {
+        Ok(CreatorAnimationTask::new(
+            self.inner
+                .create_static_webp(video.get()?, edit.try_into()?)?,
         ))
     }
     pub fn creator_preview(

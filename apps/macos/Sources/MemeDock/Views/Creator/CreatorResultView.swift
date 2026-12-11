@@ -55,14 +55,16 @@ struct CreatorResultView: View {
                         .foregroundStyle(palette.secondary.opacity(0.6))
                     Text("\(result.width) × \(result.height)")
                         .monospacedDigit()
-                    Text("·")
-                        .foregroundStyle(palette.secondary.opacity(0.6))
-                    Text(String(format: "%.2f s", Double(result.durationMs) / 1000))
-                        .monospacedDigit()
-                    Text("·")
-                        .foregroundStyle(palette.secondary.opacity(0.6))
-                    Text("\(Int(result.frameRate)) FPS")
-                        .monospacedDigit()
+                    if result.animated {
+                        Text("·")
+                            .foregroundStyle(palette.secondary.opacity(0.6))
+                        Text(String(format: "%.2f s", Double(result.durationMs) / 1000))
+                            .monospacedDigit()
+                        Text("·")
+                            .foregroundStyle(palette.secondary.opacity(0.6))
+                        Text("\(Int(result.frameRate)) FPS")
+                            .monospacedDigit()
+                    }
                     if let bytes = try? result.artifact.metadata().byteSize {
                         Text("·")
                             .foregroundStyle(palette.secondary.opacity(0.6))
@@ -116,7 +118,7 @@ struct CreatorResultView: View {
                 .frame(maxWidth: 520)
         }
         .task(id: path) {
-            playback.load(path: path, animated: true, mime: "image/webp")
+            playback.load(path: path, animated: model.result?.animated ?? true, mime: "image/webp")
         }
         .onWindowVisibilityChange { playback.setWindowVisible($0) }
         .onDisappear { playback.stop() }

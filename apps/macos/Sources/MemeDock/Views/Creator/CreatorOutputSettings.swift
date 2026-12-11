@@ -105,14 +105,32 @@ struct CreatorOutputSettings: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.text(.creatorFrameRate))
-                    .font(MemeDockTypography.caption)
-                    .foregroundStyle(palette.secondary)
-                HStack(spacing: 6) {
-                    ForEach([10, 15, 20, 24, 30], id: \.self) { fps in
-                        MemeDockChoiceChip(title: "\(fps)", selected: model.fps == fps) {
-                            model.fps = fps
+            if !model.isStatic {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.text(.creatorFrameRate))
+                        .font(MemeDockTypography.caption)
+                        .foregroundStyle(palette.secondary)
+                    HStack(spacing: 6) {
+                        ForEach([10, 15, 20, 24, 30], id: \.self) { fps in
+                            MemeDockChoiceChip(title: "\(fps)", selected: model.fps == fps) {
+                                model.fps = fps
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L10n.text(.creatorSpeed))
+                        .font(MemeDockTypography.caption)
+                        .foregroundStyle(palette.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
+                        ForEach([0.5, 1.0, 1.5, 2.0, 3.0, 4.0], id: \.self) { rate in
+                            let label = abs(rate - rate.rounded()) < 0.01
+                                ? String(format: "%.0f×", rate)
+                                : String(format: "%.1f×", rate)
+                            MemeDockChoiceChip(title: label, selected: abs(model.speed - rate) < 0.01) {
+                                model.speed = rate
+                            }
                         }
                     }
                 }
@@ -140,10 +158,17 @@ struct CreatorOutputSettings: View {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(palette.secondary)
-                    Text("\(estimated.width) × \(estimated.height) · \(model.fps) FPS · \(String(format: "%.2fs", max(0, model.end - model.start)))")
-                        .font(MemeDockTypography.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(palette.secondary)
+                    if model.isStatic {
+                        Text("\(estimated.width) × \(estimated.height) px")
+                            .font(MemeDockTypography.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(palette.secondary)
+                    } else {
+                        Text("\(estimated.width) × \(estimated.height) · \(model.fps) FPS · \(String(format: "%.2fs", model.outputDuration))")
+                            .font(MemeDockTypography.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(palette.secondary)
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
@@ -151,7 +176,7 @@ struct CreatorOutputSettings: View {
                 .background(palette.input, in: RoundedRectangle(cornerRadius: MemeDockGeometry.control))
             }
 
-            Text(L10n.text(.creatorWebPHint))
+            Text(L10n.text(model.isStatic ? .creatorStaticHint : .creatorWebPHint))
                 .font(MemeDockTypography.caption)
                 .foregroundStyle(palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)

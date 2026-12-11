@@ -1,5 +1,6 @@
 mod animated_webp;
 pub(crate) mod budget;
+pub(crate) mod creator_image;
 pub(crate) mod export;
 pub(crate) mod gif_export;
 pub(crate) mod inspect;

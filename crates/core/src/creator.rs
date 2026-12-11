@@ -4,10 +4,17 @@ use memedock_domain::identity::LibraryId;
 use memedock_storage::files::StagedFile;
 use std::{path::Path, sync::Arc};
 
-pub use memedock_domain::creator::{VideoCrop, VideoEdit};
+pub use memedock_domain::creator::{StaticImageEdit, VideoCrop, VideoEdit};
 pub const MAX_VIDEO_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreatorSourceKind {
+    Video,
+    AnimatedImage,
+    StaticImage,
+}
 #[derive(Clone, Debug)]
 pub struct VideoInfo {
+    pub kind: CreatorSourceKind,
     pub mime: String,
     /// Square-pixel, oriented display dimensions.
     pub width: u32,
@@ -32,6 +39,7 @@ impl CreatorVideo {
 }
 pub struct CreatedAnimation {
     pub artifact: Arc<ArtifactLease>,
+    pub animated: bool,
     pub width: u32,
     pub height: u32,
     pub duration_ms: u64,

@@ -31,6 +31,15 @@ final class CreatorModel {
     var edge = 512 { didSet { if edge != oldValue { invalidate() } } }
     var fps = 15 { didSet { if fps != oldValue { invalidate() } } }
     var quality = 80.0 { didSet { if quality != oldValue { invalidate() } } }
+    var speed = 1.0 {
+        didSet {
+            if speed != oldValue {
+                playback.setRate(speed)
+                clampRangeForSpeed()
+                invalidate()
+            }
+        }
+    }
     var showingResult = false
     var modeIsCreator = false { didSet { if !modeIsCreator { playback.pause() } } }
 
@@ -55,8 +64,15 @@ final class CreatorModel {
         }.store(in: &subscriptions)
     }
 
+    var isStatic: Bool { info?.kind == .staticImage }
     var duration: Double { Double(info?.durationMs ?? 0) / 1000 }
-    var canGenerate: Bool { source != nil && !busy && end > start && end - start <= 30.0001 }
+    var outputDuration: Double { isStatic ? 0 : max(0, end - start) / max(0.5, speed) }
+    var maxSourceSelectionSpan: Double { min(duration, 30.0 * max(0.5, speed)) }
+    var canGenerate: Bool {
+        guard source != nil, !busy else { return false }
+        if isStatic { return true }
+        return end > start && outputDuration <= 30.0001
+    }
     var output: ArtifactLeaseHandle? { result?.artifact }
     var hasCurrentResult: Bool { result != nil && !stale }
     var isCropped: Bool {
@@ -79,19 +95,30 @@ final class CreatorModel {
     }
 
     func setStart(_ value: Double) {
-        guard value.isFinite else { return }
+        guard value.isFinite, !isStatic else { return }
         start = max(0, min(value, end - 0.05))
-        if end - start > 30 { end = min(duration, start + 30) }
+        let maxSpan = 30.0 * speed
+        if end - start > maxSpan { end = min(duration, start + maxSpan) }
         playback.setRange(start: start, end: end)
         playback.seek(start)
     }
 
     func setEnd(_ value: Double) {
-        guard value.isFinite else { return }
+        guard value.isFinite, !isStatic else { return }
         end = min(duration, max(value, start + 0.05))
-        if end - start > 30 { start = max(0, end - 30) }
+        let maxSpan = 30.0 * speed
+        if end - start > maxSpan { start = max(0, end - maxSpan) }
         playback.setRange(start: start, end: end)
         playback.seek(max(start, end - 0.04))
+    }
+
+    private func clampRangeForSpeed() {
+        guard !isStatic, duration > 0 else { return }
+        let maxSpan = 30.0 * speed
+        if end - start > maxSpan {
+            end = min(duration, start + maxSpan)
+            playback.setRange(start: start, end: end)
+        }
     }
 
     func moveRange(to newStart: Double) {
@@ -149,7 +176,7 @@ final class CreatorModel {
     func chooseVideo() {
         guard !busy, !saving else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .video]
+        panel.allowedContentTypes = [.movie, .video, .gif, .webP, .png, .jpeg, .image]
         panel.allowsOtherFileTypes = true
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -159,6 +186,27 @@ final class CreatorModel {
     }
 
     func open(_ url: URL) {
+        openMedia(displayName: url.lastPathComponent) { library in
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let task = try library.openCreatorVideo(path: url.path)
+            self.openTask = task
+            self.observe(task.progress())
+            return try await withTaskCancellationHandler { try await task.awaitResult() } onCancel: { _ = task.cancel() }
+        }
+    }
+
+    func openSticker(id: String, displayName: String) {
+        modeIsCreator = true
+        openMedia(displayName: displayName) { library in
+            let task = try library.openCreatorSticker(stickerId: id)
+            self.openTask = task
+            self.observe(task.progress())
+            return try await withTaskCancellationHandler { try await task.awaitResult() } onCancel: { _ = task.cancel() }
+        }
+    }
+
+    private func openMedia(displayName: String, loader: @escaping (LibraryHandle) async throws -> CreatorVideoHandle) {
         guard !busy, !saving else { return }
         cancel()
         playback.clear()
@@ -167,30 +215,32 @@ final class CreatorModel {
         source = nil; info = nil; result = nil; thumbnails = []
         fallbackImage = nil; fallbackLease = nil
         stale = false; showingResult = false; failure = nil
-        name = url.lastPathComponent
+        name = displayName
         busy = true; stage = "copying_video"
         work = Task { [weak self] in
             guard let self else { return }
             defer { self.busy = false; self.openTask = nil; self.previewTask = nil; self.work = nil; self.progressWork?.cancel() }
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
                 let library = try self.session.requireLibrary()
                 await oldFallback?.value
                 if let previous { _ = try await library.discardCreatorVideo(video: previous).awaitResult() }
-                let task = try library.openCreatorVideo(path: url.path)
-                self.openTask = task
-                self.observe(task.progress())
-                let video = try await withTaskCancellationHandler { try await task.awaitResult() } onCancel: { _ = task.cancel() }
+                let video = try await loader(library)
                 if Task.isCancelled {
                     _ = try? await library.discardCreatorVideo(video: video).awaitResult()
                     return
                 }
-                self.source = video; self.info = video.info()
-                self.start = 0; self.end = min(5, self.duration)
+                let videoInfo = video.info()
+                self.source = video; self.info = videoInfo
+                self.speed = 1.0
+                self.start = 0
+                self.end = videoInfo.kind == .animatedImage ? min(30, self.duration) : min(5, self.duration)
                 self.aspectLock = nil
                 self.crop = CGRect(x: 0, y: 0, width: 1, height: 1)
-                self.playback.load(path: video.path(), mime: video.info().mime, duration: self.duration, end: self.end)
+                self.playback.load(path: video.path(), kind: videoInfo.kind, mime: videoInfo.mime, duration: self.duration, end: self.end)
+                if videoInfo.kind == .staticImage {
+                    self.fallbackImage = self.playback.currentImage
+                    return
+                }
                 self.stage = "preparing_previews"
                 for index in 0..<8 {
                     try Task.checkCancellation()
@@ -215,7 +265,16 @@ final class CreatorModel {
         playback.pause()
         busy = true; failure = nil; stage = "encoding_webp"
         let token = revision
-        let edit = VideoEditOptions(
+        let staticSource = isStatic
+        let staticEdit = StaticImageEditOptions(
+            cropX: crop.minX,
+            cropY: crop.minY,
+            cropWidth: crop.width,
+            cropHeight: crop.height,
+            maxEdge: UInt32(edge),
+            quality: UInt8(quality.rounded())
+        )
+        let videoEdit = VideoEditOptions(
             startMs: UInt64((start * 1000).rounded()),
             endMs: UInt64((end * 1000).rounded()),
             cropX: crop.minX,
@@ -224,13 +283,17 @@ final class CreatorModel {
             cropHeight: crop.height,
             maxEdge: UInt32(edge),
             fps: UInt32(fps),
-            quality: UInt8(quality.rounded())
+            quality: UInt8(quality.rounded()),
+            speed: speed
         )
         work = Task { [weak self] in
             guard let self else { return }
             defer { self.busy = false; self.renderTask = nil; self.work = nil; self.progressWork?.cancel() }
             do {
-                let task = try self.session.requireLibrary().createVideoWebp(video: video, edit: edit)
+                let library = try self.session.requireLibrary()
+                let task = staticSource
+                    ? try library.createStaticWebp(video: video, edit: staticEdit)
+                    : try library.createVideoWebp(video: video, edit: videoEdit)
                 self.renderTask = task
                 self.observe(task.progress())
                 let output = try await withTaskCancellationHandler { try await task.awaitResult() } onCancel: { _ = task.cancel() }

@@ -2,7 +2,7 @@
 //! filtered canvas; never retain full-resolution RGBA animation buffers.
 use crate::{
     CoreError, ErrorCode, ResourceLimits, Result,
-    creator::{VideoEdit, VideoInfo},
+    creator::{CreatorSourceKind, VideoEdit, VideoInfo},
     tasks::TaskControl,
 };
 use ffmpeg_next::{self as ff, Rescale};
@@ -212,6 +212,7 @@ impl Reader {
             std::mem::swap(&mut width, &mut height);
         }
         let info = VideoInfo {
+            kind: CreatorSourceKind::Video,
             mime: match input.format().name() {
                 name if name.contains("mov") => "video/mp4",
                 name if name.contains("matroska") => "video/webm",
@@ -331,7 +332,7 @@ impl Reader {
         let mut previous: Option<(Vec<u8>, u32, u32)> = None;
         let mut sample = 0u64;
         let mut sample_index = 0u64;
-        let duration = edit.duration_ms();
+        let duration = edit.output_duration_ms();
         let mut last_timestamp = None;
         let mut last_end = 0i64;
         let mut reached_end = false;
@@ -378,7 +379,9 @@ impl Reader {
                     let ms = pts.saturating_sub(origin).rescale(base, (1, 1000));
                     let frame_duration = frame.packet().duration.rescale(base, (1, 1000)).max(1);
                     last_end = ms.saturating_add(frame_duration.max(fallback_ms));
-                    while sample < duration && ((edit.start_ms() + sample) as i64) < ms {
+                    while sample < duration
+                        && (edit.start_ms() as f64 + (sample as f64) * edit.speed()) < ms as f64
+                    {
                         if let Some((pixels, w, h)) = &previous {
                             sample_index += 1;
                             let end = (sample_index * 1000 / u64::from(edit.fps())).min(duration);

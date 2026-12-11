@@ -394,6 +394,15 @@ private struct StickerCell: View {
         }
         .disabled(actions.busy)
         Divider()
+        if !item.isDeleted {
+            Button(L10n.text(.creatorEditSticker)) {
+                let label = item.sticker.title.isEmpty ? item.sticker.originalName : item.sticker.title
+                withAnimation(reduceMotion ? nil : MemeDockMotion.panel) {
+                    model.creator.openSticker(id: item.id, displayName: label)
+                }
+            }
+            Divider()
+        }
         Button(item.sticker.starred ? L10n.text(.unstar) : L10n.text(.star)) {
             let starred = !item.sticker.starred
             Task { await model.setStarred(item, starred) }
