@@ -93,7 +93,7 @@ struct QuickPickerView: View {
             Spacer(minLength: 4)
             Menu {
                 ForEach(collections.active, id: \.id) { collection in
-                    Button(collection.name) { model.select(.collection(collection.id)) }
+                    Button(preferences.displayCollectionName(collection.name)) { model.select(.collection(collection.id)) }
                 }
                 if let failure = collections.failure {
                     Text(failure)
@@ -102,7 +102,7 @@ struct QuickPickerView: View {
             } label: {
                 if case let .collection(id) = browser.filter,
                    let collection = collections.active.first(where: { $0.id == id }) {
-                    Text(collection.name).lineLimit(1)
+                    Text(preferences.displayCollectionName(collection.name)).lineLimit(1)
                 } else { Text(L10n.text(.collections)) }
             }
             .menuStyle(.borderlessButton)

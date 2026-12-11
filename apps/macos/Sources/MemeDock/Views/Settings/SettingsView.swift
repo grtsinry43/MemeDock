@@ -44,6 +44,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .importing, .sync, .backup, .storage, .about: return true
         }
     }
+
+    static func visibleTabs(hidingRegionUnavailable: Bool) -> [SettingsTab] {
+        allCases.filter { !hidingRegionUnavailable || $0 != .importing }
+    }
 }
 
 /// The settings window: the pages on the left, the selected page on the
@@ -106,19 +110,30 @@ struct SettingsView: View {
         .background { HostWindowReader(host: host) }
         .onAppear { applyRequestedTab() }
         .onChange(of: integration.requestedSettingsTab) { _, _ in applyRequestedTab() }
+        .onChange(of: preferences.hideRegionUnavailable) { _, hidden in
+            if hidden, !visibleTabs.contains(tab) {
+                tab = .general
+            }
+        }
+    }
+
+    private var visibleTabs: [SettingsTab] {
+        SettingsTab.visibleTabs(hidingRegionUnavailable: preferences.hideRegionUnavailable)
     }
 
     private func applyRequestedTab() {
         guard let requested = integration.requestedSettingsTab else { return }
-        tab = requested
         integration.requestedSettingsTab = nil
+        if visibleTabs.contains(requested) {
+            tab = requested
+        }
     }
 
     // MARK: - Sidebar
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(SettingsTab.allCases) { item in
+            ForEach(visibleTabs) { item in
                 row(item)
             }
             Spacer(minLength: 0)
@@ -169,7 +184,7 @@ struct SettingsView: View {
     }
 
     private func move(_ direction: MoveCommandDirection) {
-        let tabs = SettingsTab.allCases
+        let tabs = visibleTabs
         guard let index = tabs.firstIndex(of: tab) else { return }
         switch direction {
         case .up where index > 0: select(tabs[index - 1])
@@ -228,6 +243,7 @@ struct SettingsView: View {
     /// Hands the import to the library and gets out of the way, so what the
     /// user sees next is the sheet over the library rather than this window.
     private func openTelegram() {
+        guard !preferences.hideRegionUnavailable else { return }
         navigation.show(.telegramImport)
         host.window?.close()
         navigation.bringForward()

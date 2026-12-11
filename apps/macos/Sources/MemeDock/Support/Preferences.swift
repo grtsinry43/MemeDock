@@ -77,6 +77,8 @@ final class Preferences: ObservableObject {
         static let showDockIcon = "showDockIcon"
         static let anchorToInput = "anchorToInput"
         static let shortcutHintDismissed = "shortcutHintDismissed"
+        static let hideRegionUnavailable = "hideRegionUnavailable"
+        static let restrictedRegionDemoMode = "restrictedRegionDemoMode"
     }
 
     private let defaults: UserDefaults
@@ -85,6 +87,12 @@ final class Preferences: ObservableObject {
     }
     @Published var anchorToInput: Bool {
         didSet { defaults.set(anchorToInput, forKey: Key.anchorToInput) }
+    }
+    @Published var hideRegionUnavailable: Bool {
+        didSet { defaults.set(hideRegionUnavailable, forKey: Key.hideRegionUnavailable) }
+    }
+    @Published var restrictedRegionDemoMode: Bool {
+        didSet { defaults.set(restrictedRegionDemoMode, forKey: Key.restrictedRegionDemoMode) }
     }
     @Published var showDockIcon: Bool {
         didSet {
@@ -159,11 +167,65 @@ final class Preferences: ObservableObject {
         tileSize = Self.defaultTileSize
     }
 
+    func displayCollectionName(_ rawName: String) -> String {
+        Self.displayCollectionName(rawName, demoMode: restrictedRegionDemoMode)
+    }
+
+    static func displayCollectionName(_ rawName: String, demoMode: Bool) -> String {
+        guard demoMode else { return rawName }
+        let afterPrefix = stripTelegramPrefix(rawName)
+        let cleaned = stripTelegramHandles(afterPrefix)
+        return cleaned.isEmpty ? afterPrefix : cleaned
+    }
+
+    private static func stripTelegramPrefix(_ rawName: String) -> String {
+        let trimmedStart = rawName.drop(while: \.isWhitespace)
+        let prefix = "telegram"
+        guard trimmedStart.count > prefix.count,
+              trimmedStart.prefix(prefix.count).lowercased() == prefix else {
+            return rawName
+        }
+        let afterWord = trimmedStart.dropFirst(prefix.count)
+        guard let first = afterWord.first,
+              first == "-" || first == "–" || first == "—" || first == ":" || first == "：" || first.isWhitespace else {
+            return rawName
+        }
+        var remainder = afterWord.drop(while: \.isWhitespace)
+        if let sep = remainder.first, sep == "-" || sep == "–" || sep == "—" || sep == ":" || sep == "：" {
+            remainder = remainder.dropFirst().drop(while: \.isWhitespace)
+        }
+        return remainder.isEmpty ? rawName : String(remainder)
+    }
+
+    private static let bracketedHandleRegex = try! NSRegularExpression(
+        pattern: #"(?i)\s*(?:[-–—|·/]\s*)?(?:by\s+)?[\(\（\[\【]\s*(?:by\s+)?@[A-Za-z0-9_]+\s*[\)\）\]\】]"#
+    )
+    private static let standaloneHandleRegex = try! NSRegularExpression(
+        pattern: #"(?i)(?<![A-Za-z0-9_])(?:(?:[-–—|·/]\s*)?(?:by\s+)?)?@[A-Za-z0-9_]+"#
+    )
+    private static let multiSpaceRegex = try! NSRegularExpression(pattern: #"\s{2,}"#)
+    private static let danglingEdgeCharacters = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "-–—|·/:："))
+
+    private static func stripTelegramHandles(_ text: String) -> String {
+        var result = text
+        for regex in [bracketedHandleRegex, standaloneHandleRegex] {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: " ")
+        }
+        guard result != text else { return text }
+        let range = NSRange(result.startIndex..<result.endIndex, in: result)
+        result = multiSpaceRegex.stringByReplacingMatches(in: result, range: range, withTemplate: " ")
+        return result.trimmingCharacters(in: danglingEdgeCharacters)
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.shortcutHintDismissed = defaults.bool(forKey: Key.shortcutHintDismissed)
         self.showDockIcon = defaults.object(forKey: Key.showDockIcon) as? Bool ?? true
         self.anchorToInput = defaults.object(forKey: Key.anchorToInput) as? Bool ?? true
+        self.hideRegionUnavailable = defaults.object(forKey: Key.hideRegionUnavailable) as? Bool ?? true
+        self.restrictedRegionDemoMode = defaults.object(forKey: Key.restrictedRegionDemoMode) as? Bool ?? false
         self.appearance = AppearanceMode(rawValue: defaults.string(forKey: Key.appearance) ?? "") ?? .system
         self.language = LanguageMode(rawValue: defaults.string(forKey: Key.language) ?? "") ?? .system
         OutputDefaultsV0_1_0ToV0_1_2.migrate(defaults)

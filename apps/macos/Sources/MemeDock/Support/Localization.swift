@@ -35,6 +35,8 @@ enum L10nKey: String {
     case search, sort, sortRecent, sortCollectionOrder, sortLastUsed, sortHint
     case importAction, importReview, importProgress, importCancel, importSummary, importExisting
     case settings, general, storage, appearance, language, system, light, dark, chinese, english
+    case hideRegionUnavailable, hideRegionUnavailableHint
+    case restrictedRegionDemoMode, restrictedRegionDemoModeHint
     case cancel, confirm, delete, restore, rename, done, retry, ok, close, empty, applying, more
     case purge, emptyTrash, purgeConfirmation, purgedCount, retryPurgeCleanup
     case purgePartial, purgeCleanupDone
@@ -175,6 +177,10 @@ enum L10n {
         .settings: "Settings", .general: "General", .storage: "Storage", .appearance: "Appearance",
         .language: "Language", .system: "System", .light: "Light", .dark: "Dark",
         .chinese: "Chinese", .english: "English",
+        .hideRegionUnavailable: "Hide content unavailable in your region",
+        .hideRegionUnavailableHint: "Hide features that may not be available in your region.",
+        .restrictedRegionDemoMode: "Restricted region demo mode",
+        .restrictedRegionDemoModeHint: "Hide restricted source prefixes in collection names for display without modifying your data.",
         .cancel: "Cancel", .confirm: "Confirm", .delete: "Delete", .restore: "Restore",
         .rename: "Rename", .done: "Done", .retry: "Retry", .ok: "OK", .close: "Close",
         .empty: "Nothing here", .applying: "Working", .more: "More",
@@ -404,6 +410,10 @@ enum L10n {
         .settings: "设置", .general: "通用", .storage: "存储", .appearance: "外观",
         .language: "语言", .system: "跟随系统", .light: "浅色", .dark: "深色",
         .chinese: "简体中文", .english: "English",
+        .hideRegionUnavailable: "隐藏当前区域不可用内容",
+        .hideRegionUnavailableHint: "隐藏在当前地区可能无法正常使用的功能入口。",
+        .restrictedRegionDemoMode: "受限区域演示模式",
+        .restrictedRegionDemoModeHint: "在界面展示时隐藏受限来源的合集名称前缀，不修改原始数据。",
         .cancel: "取消", .confirm: "确定", .delete: "删除", .restore: "恢复",
         .rename: "重命名", .done: "完成", .retry: "重试", .ok: "好", .close: "关闭",
         .empty: "暂无内容", .applying: "处理中", .more: "更多",

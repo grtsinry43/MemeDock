@@ -11,6 +11,7 @@ struct LibrarySidebar: View {
     @ObservedObject private var browser: StickerBrowser
     @ObservedObject private var collections: CollectionCatalog
     @ObservedObject private var tags: TagCatalog
+    @ObservedObject private var preferences = Preferences.shared
     @EnvironmentObject private var eggs: EasterEggController
 
     /// Which name the alert edits. Creating and renaming differ only in what
@@ -130,7 +131,7 @@ struct LibrarySidebar: View {
             expanded: $collectionsExpanded
         ) {
             ForEach(collections.active, id: \.id) { collection in
-                navigationRow(collection.name, filter: .collection(collection.id), symbol: "square.stack",
+                navigationRow(preferences.displayCollectionName(collection.name), filter: .collection(collection.id), symbol: "square.stack",
                               count: Int(collections.summary(collection.id)?.count ?? 0))
                     .contextMenu {
                         Button(L10n.text(.rename)) { begin(.collection(collection)) }
@@ -143,7 +144,7 @@ struct LibrarySidebar: View {
                     }
             }
             ForEach(collections.trashed, id: \.id) { collection in
-                trashedRow(collection.name) { restore(collection) }
+                trashedRow(preferences.displayCollectionName(collection.name)) { restore(collection) }
                     .contextMenu {
                         Button(L10n.text(.purge), role: .destructive) {
                             model.requestPurge([TrashTarget(kind: .collection, target: EntityReference(id: collection.id, generation: collection.lifecycle.generation), deletedRevision: collection.lifecycle.revision)])

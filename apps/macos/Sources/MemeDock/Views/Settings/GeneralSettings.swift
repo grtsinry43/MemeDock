@@ -25,6 +25,10 @@ struct GeneralSettings: View {
                 }
                 .pickerStyle(.menu)
                 .fixedSize()
+                Toggle(L10n.text(.hideRegionUnavailable), isOn: $preferences.hideRegionUnavailable)
+                Text(L10n.text(.hideRegionUnavailableHint)).font(.callout).foregroundStyle(.secondary)
+                Toggle(L10n.text(.restrictedRegionDemoMode), isOn: $preferences.restrictedRegionDemoMode)
+                Text(L10n.text(.restrictedRegionDemoModeHint)).font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 Toggle(L10n.text(.showDockIcon), isOn: $preferences.showDockIcon)

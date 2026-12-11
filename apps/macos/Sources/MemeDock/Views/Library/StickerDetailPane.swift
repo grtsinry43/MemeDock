@@ -228,11 +228,11 @@ struct StickerDetailPane: View {
             Text(L10n.text(.collections))
                 .foregroundStyle(.secondary)
             Spacer()
-            Menu(sticker.collection?.name ?? L10n.text(.noCollection)) {
+            Menu(sticker.collection.map { preferences.displayCollectionName($0.name) } ?? L10n.text(.noCollection)) {
                 Button(L10n.text(.noCollection)) { assign(.cleared) }
                 Divider()
                 ForEach(collections.active, id: \.id) { collection in
-                    Button(collection.name) {
+                    Button(preferences.displayCollectionName(collection.name)) {
                         assign(.assign(EntityReference(id: collection.id, generation: collection.lifecycle.generation)))
                     }
                 }

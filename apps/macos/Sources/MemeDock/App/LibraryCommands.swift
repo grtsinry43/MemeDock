@@ -33,6 +33,7 @@ extension FocusedValues {
 struct LibraryCommands: Commands {
     @FocusedValue(\.librarySearchFocus) private var focusSearch
     @FocusedValue(\.libraryFile) private var fileActions
+    @ObservedObject private var preferences = Preferences.shared
 
     var body: some Commands {
         // The library has nothing to create from scratch; its File menu is the
@@ -42,9 +43,11 @@ struct LibraryCommands: Commands {
             Button(L10n.text(.importFromFiles)) { fileActions?.files() }
                 .keyboardShortcut("o")
                 .disabled(fileActions?.available != true)
-            Button(L10n.text(.importFromTelegramPack)) { fileActions?.telegram() }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .disabled(fileActions?.available != true)
+            if !preferences.hideRegionUnavailable {
+                Button(L10n.text(.importFromTelegramPack)) { fileActions?.telegram() }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(fileActions?.available != true)
+            }
             Divider()
             // No ⌘⌫ here: the responder handles it, so text fields keep
             // their own ⌘⌫ (delete to line start) while editing.

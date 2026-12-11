@@ -13,6 +13,7 @@ struct BatchPane: View {
     @ObservedObject private var browser: StickerBrowser
     @ObservedObject private var collections: CollectionCatalog
     @ObservedObject private var tags: TagCatalog
+    @ObservedObject private var preferences = Preferences.shared
 
     init(model: LibraryModel) {
         self.model = model
@@ -116,7 +117,7 @@ struct BatchPane: View {
         row(L10n.text(.collections)) {
             Menu(L10n.text(.assignCollection)) {
                 ForEach(collections.active, id: \.id) { collection in
-                    Button(collection.name) {
+                    Button(preferences.displayCollectionName(collection.name)) {
                         run(.assign(collection: reference(collection)))
                     }
                 }

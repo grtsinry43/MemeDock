@@ -51,13 +51,18 @@ struct MenuBarImportSources: View {
             case .telegram: return "paperplane"
             }
         }
+
+        static func visibleSources(hidingRegionUnavailable: Bool) -> [Source] {
+            allCases.filter { !hidingRegionUnavailable || $0 != .telegram }
+        }
     }
 
+    @ObservedObject private var preferences = Preferences.shared
     let select: (Source) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(Source.allCases) { source in
+            ForEach(Source.visibleSources(hidingRegionUnavailable: preferences.hideRegionUnavailable)) { source in
                 Button { select(source) } label: {
                     Label(L10n.text(source.title), systemImage: source.symbol)
                         .frame(maxWidth: .infinity, alignment: .leading)

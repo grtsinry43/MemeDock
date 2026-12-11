@@ -18,6 +18,7 @@ struct LibraryWindow: View {
     @ObservedObject private var browser: StickerBrowser
     @ObservedObject private var detail: StickerDetailModel
     @ObservedObject private var imports: ImportCoordinator
+    @ObservedObject private var preferences = Preferences.shared
     @State private var showTelegram = false
     @StateObject private var hero = HeroFlight()
 
@@ -50,6 +51,9 @@ struct LibraryWindow: View {
                 TelegramImportView(coordinator: telegram)
                     .presentationCornerRadius(MemeDockGeometry.dialog)
             }
+            .onChange(of: preferences.hideRegionUnavailable) { _, hidden in
+                if hidden { showTelegram = false }
+            }
             .task {
                 await model.start()
                 if let request = navigation.request, let target = navigation.consume(request) { handle(target) }
@@ -66,7 +70,9 @@ struct LibraryWindow: View {
     private func handle(_ target: LibraryNavigation.Target) {
         switch target {
         case let .section(section): model.select(section)
-        case .telegramImport: showTelegram = true
+        case .telegramImport:
+            guard !preferences.hideRegionUnavailable else { return }
+            showTelegram = true
         case .importFiles: imports.presentPicker(collectionId: model.importCollectionId)
         case let .sticker(id):
             Task { await detail.load(id: id) }
@@ -79,7 +85,10 @@ struct LibraryWindow: View {
         LibraryFileActions(
             available: !imports.isRunning && !model.creator.modeIsCreator,
             files: { imports.presentPicker(collectionId: model.importCollectionId) },
-            telegram: { showTelegram = true },
+            telegram: {
+                guard !preferences.hideRegionUnavailable else { return }
+                showTelegram = true
+            },
             canDelete: !model.creator.modeIsCreator && model.canDeleteFocused,
             delete: { Task { await model.deleteFocused() } }
         )
@@ -338,7 +347,9 @@ struct LibraryWindow: View {
             // File menu carries the same two with their keys.
             Menu {
                 Button(L10n.text(.importFromFiles), action: fileActions.files)
-                Button(L10n.text(.importFromTelegramPack), action: fileActions.telegram)
+                if !preferences.hideRegionUnavailable {
+                    Button(L10n.text(.importFromTelegramPack), action: fileActions.telegram)
+                }
                 Divider()
                 Button(L10n.text(.creatorTitle)) {
                     withAnimation(reduceMotion ? nil : MemeDockMotion.panel) {
