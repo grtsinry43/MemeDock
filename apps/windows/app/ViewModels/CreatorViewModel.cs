@@ -393,7 +393,8 @@ public sealed class CreatorViewModel : ObservableObject, IAsyncDisposable
             CropHeight: _crop.Height,
             MaxEdge: (uint)_maxEdge,
             Fps: (uint)_fps,
-            Quality: (byte)_quality);
+            Quality: (byte)_quality,
+            Speed: 1.0);
         NotifyAll();
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

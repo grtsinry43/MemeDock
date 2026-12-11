@@ -339,7 +339,7 @@ internal static class CreatorTests
         private sealed class FakeVideo(string path, Action? onDispose) : ICreatorVideo
         {
             public string Path { get; } = path;
-            public VideoInfo Info { get; } = new("video/mp4", 1920, 1080, 12_000, 30.0);
+            public VideoInfo Info { get; } = new(CreatorSourceKind.Video, "video/mp4", 1920, 1080, 12_000, 30.0);
             public ValueTask DisposeAsync()
             {
                 onDispose?.Invoke();
